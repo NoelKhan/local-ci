@@ -68,10 +68,15 @@ install() {
     echo "runner: installed as $name (LaunchAgent). Run 'local-ci runner start' to route Projects CI here."
 }
 
-# Point the runner's job-start hook at job-started.sh (disk guard). Read at service start.
+# Runner environment: job-start hook (disk guard) and tool cache. Read at service start.
 set_hooks() {
-    grep -v '^ACTIONS_RUNNER_HOOK_JOB_STARTED=' "$dir/.env" > "$dir/.env.new" 2>/dev/null
+    grep -vE '^(ACTIONS_RUNNER_HOOK_JOB_STARTED|RUNNER_TOOL_CACHE|AGENT_TOOLSDIRECTORY)=' "$dir/.env" > "$dir/.env.new" 2>/dev/null
     echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=$here/job-started.sh" >> "$dir/.env.new"
+    # setup-python on macOS otherwise installs into /Users/runner (GitHub-hosted
+    # layout), which this user can't create. local-ci's toolchain shim reads here too.
+    mkdir -p "$dir/_work/_tool"
+    echo "RUNNER_TOOL_CACHE=$dir/_work/_tool" >> "$dir/.env.new"
+    echo "AGENT_TOOLSDIRECTORY=$dir/_work/_tool" >> "$dir/.env.new"
     mv "$dir/.env.new" "$dir/.env"
 }
 
