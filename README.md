@@ -34,6 +34,12 @@ local-ci/bin/local-ci runner status        # install | start | stop | status | u
 Windows PowerShell or cmd: use `local-ci\bin\local-ci.cmd` with the same
 arguments, or run `py -3 local-ci\local_ci.py ...` directly.
 
+Checks run Python in UTF-8 mode (`PYTHONUTF8=1`), because many project scripts
+print characters like `α`, `→` or `⟩`, which Windows' default cp1252 console
+encoding can't write. To run a project script by hand in a Windows console,
+do the same: `$env:PYTHONUTF8=1` in PowerShell, `set PYTHONUTF8=1` in cmd, or
+`python -X utf8 script.py`. Python 3.15 makes UTF-8 mode the default.
+
 `make gate`, `make sweep P="a b"`, `make sweep-all` and `make doctor` do the
 same from the repo root where `make` exists.
 
