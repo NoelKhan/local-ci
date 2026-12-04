@@ -97,6 +97,18 @@ workflow (`.github/ci/projects-ci-skip.txt`) aren't checked. If nothing needs
 checking, the push goes straight through. If the gate can't work out what
 changed, it refuses the push.
 
+## Projects with their own ci/run.sh
+
+A project that tracks `ci/run.sh` at its own root is checked by that script
+alone, instead of the stack detection in `scripts/ci/check_project.py`. The
+pre-push gate and Projects CI both go through that script, so both run it:
+
+- `bash ci/run.sh --fast` by default;
+- `bash ci/run.sh` (the full run) when `PROJECT_CI_MODE=full` is set.
+
+Only the project-root `ci/run.sh` counts, not one in a subfolder. If bash isn't
+on the machine, a notice is printed and the standard checks run instead.
+
 ## The self-hosted runner
 
 ```bash
