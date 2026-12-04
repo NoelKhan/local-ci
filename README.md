@@ -66,6 +66,23 @@ rules match Projects CI: docs-only changes, `_archive/` and projects with
 their own workflow (`.github/ci/projects-ci-skip.txt`) aren't checked. If
 nothing needs checking, the push goes straight through.
 
+## Projects with their own `ci/run.sh`
+
+A project with an executable `ci/run.sh` at its root opts out of stack
+auto-detection: `check-project.sh` runs that script and nothing else, so the
+gate, sweeps and Projects CI all use the project's own checks. It runs
+`ci/run.sh --fast` by default, which must stay quick and must never start
+Docker or other services. Set `PROJECT_CI_MODE=full` to run `ci/run.sh` with no
+flag for the project's complete run (this is not for the gate: full runs are
+started by hand, for example `make ci` in `streamlab/`).
+
+```bash
+DRY_RUN=1 scripts/ci/check-project.sh streamlab   # shows: ci/run.sh --fast
+PROJECT_CI_MODE=full scripts/ci/check-project.sh streamlab
+```
+
+`streamlab` is the first project to use this.
+
 ## The self-hosted runner
 
 ```bash
