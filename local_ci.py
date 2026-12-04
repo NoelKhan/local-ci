@@ -472,6 +472,26 @@ def cmd_report(args):
     return 0
 
 
+def lib_drift(root):
+    """Tracked <app>/ci/lib.sh files whose bytes differ from the template."""
+    template = os.path.join(root, "local-ci", "templates", "ci-lib.sh")
+    if not os.path.isfile(template):
+        return []
+    with open(template, "rb") as f:
+        want = f.read()
+    out = subprocess.run(["git", "ls-files", "*/ci/lib.sh"], cwd=root, stdout=subprocess.PIPE, text=True).stdout
+    drifted = []
+    for path in out.splitlines():
+        try:
+            with open(os.path.join(root, path), "rb") as f:
+                if f.read() == want:
+                    continue
+        except OSError:
+            pass
+        drifted.append(path)
+    return drifted
+
+
 def cmd_doctor(_args):
     py = pick_python()
     env = check_env()
@@ -482,6 +502,8 @@ def cmd_doctor(_args):
     for tool, what in (("go", "Go"), ("cargo", "Rust"), ("mvn", "Maven"), ("dotnet", ".NET")):
         if not shutil.which(tool, path=env["PATH"]):
             print("note:        no %s here (%s projects fail locally; CI installs it)" % (tool, what))
+    for path in lib_drift(ROOT):
+        print("drift:       %s differs from local-ci/templates/ci-lib.sh" % path)
     return Runner().status()
 
 

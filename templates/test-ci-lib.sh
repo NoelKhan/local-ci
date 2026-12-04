@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Tests ci-lib.sh with a fixture app. Run: bash local-ci/templates/test-ci-lib.sh
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/../.." && pwd)"
+base="$root/.local-ci/scratch/local-first-ci/libtest"
+app="$base/app"
+fails=0
+
+rm -rf "$base"
+mkdir -p "$app/ci" "$base/bin-docker-fail" "$base/elsewhere"
+cp "$here/ci-lib.sh" "$app/ci/lib.sh" || {
+  echo "FAIL: no template ci-lib.sh"
+  exit 1
+}
+cat >"$app/ci/run.sh" <<'RUN'
+#!/usr/bin/env bash
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+ci_init "$@"
+ci_stage ok true
+ci_stage bad false
+ci_full_stage slow true
+ci_docker_stage svc true
+ci_finish
+RUN
+printf '#!/bin/sh\nexit 1\n' >"$base/bin-docker-fail/docker"
+chmod +x "$base/bin-docker-fail/docker"
+
+check() { # description, command...
+  desc="$1"
+  shift
+  if "$@"; then echo "ok   $desc"; else
+    echo "FAIL $desc"
+    fails=$((fails + 1))
+  fi
+}
+report() { echo "$app/.ci/latest/report.json"; }
+has() { grep -q -- "$1" "$(report)"; }
+lacks() { ! grep -q -- "$1" "$(report)"; }
+rc() { cat "$base/rc"; }
+
+run() { # runs the given command from another cwd, records its exit code
+  rm -rf "$app/.ci"
+  (cd "$base/elsewhere" && "$@") >"$base/out.txt" 2>&1
+  echo $? >"$base/rc"
+}
+
+# 1. fast, from another cwd
+run bash "$app/ci/run.sh" --fast
+check "fast: exit 1" test "$(rc)" = 1
+check "fast: ok pass" has '"name":"ok","status":"pass"'
+check "fast: bad fail" has '"name":"bad","status":"fail"'
+check "fast: no slow" lacks '"name":"slow"'
+check "fast: no svc" lacks '"name":"svc"'
+check "fast: mode" has '"mode":"fast"'
+
+# 2. full with docker failing
+run env PATH="$base/bin-docker-fail:$PATH" bash "$app/ci/run.sh"
+check "full: exit 1" test "$(rc)" = 1
+check "full: mode" has '"mode":"full"'
+check "full: svc skip" has '"name":"svc","status":"skip"'
+check "full: svc reason" has 'docker not running'
+check "full: slow pass" has '"name":"slow","status":"pass"'
+
+# 3. STAGES=ok
+run env STAGES=ok bash "$app/ci/run.sh" --fast
+check "STAGES=ok: exit 0" test "$(rc)" = 0
+check "STAGES=ok: ok pass" has '"name":"ok","status":"pass"'
+check "STAGES=ok: no bad" lacks '"name":"bad"'
+
+# 4. low disk
+run env CI_MIN_FREE_GB=100000 bash "$app/ci/run.sh" --fast
+check "low disk: exit 1" test "$(rc)" = 1
+check "low disk: ok skipped" has '"name":"ok","status":"skip"'
+check "low disk: bad skipped" has '"name":"bad","status":"skip"'
+check "low disk: reason" has 'low disk'
+check "low disk: no pass" lacks '"status":"pass"'
+
+# 5. artifacts
+run bash "$app/ci/run.sh" --fast
+check "report.md exists" test -f "$app/.ci/latest/report.md"
+check "report.json parses" python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$(report)"
+check "latest is a symlink" test -L "$app/.ci/latest"
+check "log file exists" test -f "$app/.ci/latest/ok.log"
+check "log path relative" has '"log":".ci/'
+
+# 6. two runs in the same second do not overwrite each other
+(cd "$base/elsewhere" && bash "$app/ci/run.sh" --fast) >/dev/null 2>&1
+n=$(find "$app/.ci" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
+check "second run kept the first ($n dirs)" test "$n" -ge 2
+
+if [ "$fails" -eq 0 ]; then
+  echo "all ci-lib checks passed"
+else
+  echo "$fails check(s) failed"
+  exit 1
+fi
