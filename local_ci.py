@@ -215,11 +215,17 @@ def describe_toolchain(py, env):
 
 
 # --- snapshots -----------------------------------------------------------------
+_SNAPSHOT_LOCK = threading.Lock()
+
+
 def snapshot_create(commit, project, path):
-    git("worktree", "add", "--quiet", "--detach", "--no-checkout", path, commit)
-    # Per-worktree sparse config, so the main checkout stays a full checkout.
-    git("config", "extensions.worktreeConfig", "true")
-    git("config", "--worktree", "core.sparseCheckout", "true", cwd=path)
+    # Parallel jobs share .git/config; two writers at once fail with "could not
+    # lock config file", so set the worktree up one job at a time.
+    with _SNAPSHOT_LOCK:
+        git("worktree", "add", "--quiet", "--detach", "--no-checkout", path, commit)
+        # Per-worktree sparse config, so the main checkout stays a full checkout.
+        git("config", "extensions.worktreeConfig", "true")
+        git("config", "--worktree", "core.sparseCheckout", "true", cwd=path)
     sparse = git("rev-parse", "--git-path", "info/sparse-checkout", cwd=path)
     sparse = sparse if os.path.isabs(sparse) else os.path.join(path, sparse)
     os.makedirs(os.path.dirname(sparse), exist_ok=True)
