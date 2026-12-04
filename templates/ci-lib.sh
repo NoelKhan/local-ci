@@ -32,7 +32,7 @@ CI_T=()
 CI_L=()
 CI_R=()
 
-_ci_esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n\t' '  '; }
+_ci_esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n\t' '  ' | tr -d '\000-\010\013\014\016-\037'; }
 
 _ci_free_kb() { df -k . | awk 'NR>1 {v=$4} END {print v+0}'; }
 
@@ -101,11 +101,14 @@ ci_stage() { # name cmd...
   local log="$CI_REL/$name.log" rcf="$CI_RUN/.$name.rc" t0 t1 rc status
   echo "[$name] start"
   t0="$(date +%s)"
+  # No `||` on this pipeline: it would switch off errexit inside the stage. The
+  # EXIT trap records the stage's status even when a caller's `set -e` aborts
+  # it, and exits 0 so `set -eo pipefail` in the caller never kills the run.
   (
-    set +e
+    trap 'echo $? >"$rcf"; exit 0' EXIT
     "$@"
-    echo $? >"$rcf"
-  ) </dev/null 2>&1 | tee "$CI_ROOT/$log" | sed -e "s/^/[$name] /"
+  ) </dev/null 2>&1 | { tee "$CI_ROOT/$log" || cat >/dev/null; } |
+    { sed -e "s/^/[$name] /" || cat >/dev/null; }
   t1="$(date +%s)"
   rc=1
   [ -f "$rcf" ] && rc="$(cat "$rcf")"

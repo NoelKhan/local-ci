@@ -90,6 +90,42 @@ check "log path relative" has '"log":".ci/'
 n=$(find "$app/.ci" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
 check "second run kept the first ($n dirs)" test "$n" -ge 2
 
+# 7. a caller with set -euo pipefail: a multi-command function that fails
+# early is a fail, later stages still run
+mkdir -p "$base/strict/ci"
+cp "$here/ci-lib.sh" "$base/strict/ci/lib.sh"
+cat >"$base/strict/ci/run.sh" <<'RUN'
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+ci_init "$@"
+multi() {
+  false
+  echo after
+}
+ci_stage multi multi
+ci_stage 'q"u\ote' true
+ci_skip 'sk"ip' 'why "this" \ that'
+ci_stage last true
+ci_finish
+RUN
+(cd "$base/elsewhere" && bash "$base/strict/ci/run.sh" --fast) >"$base/out.txt" 2>&1
+echo $? >"$base/rc"
+sreport="$base/strict/.ci/latest/report.json"
+check "strict: exit 1" test "$(rc)" = 1
+check "strict: multi fail" grep -q '"name":"multi","status":"fail"' "$sreport"
+check "strict: no 'after' pass" test "$(grep -c 'after' "$base/strict/.ci/latest/multi.log")" = 0
+check "strict: last still runs" grep -q '"name":"last","status":"pass"' "$sreport"
+check "strict: report parses" python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$sreport"
+check "escaping round-trips" python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1]))
+s={x["name"]:x for x in d["stages"]}
+assert "q\"u\\ote" in s, s.keys()
+assert s["sk\"ip"]["reason"]=="why \"this\" \\ that", s["sk\"ip"]
+' "$sreport"
+
 if [ "$fails" -eq 0 ]; then
   echo "all ci-lib checks passed"
 else
