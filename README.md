@@ -43,6 +43,18 @@ do the same: `$env:PYTHONUTF8=1` in PowerShell, `set PYTHONUTF8=1` in cmd, or
 `make gate`, `make sweep P="a b"`, `make sweep-all` and `make doctor` do the
 same from the repo root where `make` exists.
 
+## When Projects CI runs
+
+| event           | runner online (`var=local`) | runner offline                                   |
+| --------------- | --------------------------- | ------------------------------------------------ |
+| push / PR       | runs on the Mac, free       | skipped, 0 min (the pre-push gate was the check) |
+| Dependabot PR   | GitHub-hosted, billed       | GitHub-hosted, billed                            |
+| manual dispatch | as today (`runner` input)   | as today, billed                                 |
+
+martech-engineering-mastery, terraform-multicloud-portfolio and
+video-slide-transcript-app need GitHub-hosted machines, so push and PR runs
+drop them (the step summary says so). They are checked by manual dispatch only.
+
 ## Everything stays inside the repo
 
 local-ci writes only inside Self-made:
