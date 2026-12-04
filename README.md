@@ -121,6 +121,56 @@ pre-push gate and Projects CI both go through that script, so both run it:
 Only the project-root `ci/run.sh` counts, not one in a subfolder. If bash isn't
 on the machine, a notice is printed and the standard checks run instead.
 
+### Running an app's ci/run.sh yourself
+
+Projects with a `ci/run.sh`: ai-cloud-operations-hub, home-studio-app, mockpos,
+research-docs-latex-studio, springboot-nexus-platform, tech-forum.
+
+```bash
+cd mockpos
+bash ci/run.sh --fast                 # the quick stages
+bash ci/run.sh                        # full run (adds slow stages, Docker ones where the app has them)
+STAGES=lint,test bash ci/run.sh       # only the named stages (comma-separated)
+```
+
+Each run writes `<app>/.ci/<YYYYmmdd-HHMMSS>/` with `report.json`, `report.md`
+and one log per stage; `<app>/.ci/latest` points at the newest. Stages are
+skipped when less than 5 GB of disk is free (`CI_MIN_FREE_GB`). A plain shell
+uses your PATH's node and python; the gate supplies its own toolchain (CI's
+Python 3.12, Node 22, ...), so a run by hand can differ from the gate's result.
+
+## Cloud CI on request (free)
+
+Published apps have a public NoelKhan copy where Actions minutes are free.
+`cloud-ci.sh` runs that copy's `ci.yml` on demand:
+
+```bash
+scripts/publish/cloud-ci.sh <app> [--dry-run] [--yes] [--keep-branch]
+```
+
+It builds the same filtered copy `sync-public.sh` would, leak-scans the commits
+the public `main` doesn't have yet, and prints the plan. After you confirm
+(`--yes` skips the question), it pushes a temporary branch `ci/<sha12>` to the
+**public** repo, dispatches `ci.yml` on it, watches the run, and downloads the
+artifacts to `<app>/.ci/cloud-<run id>/`. `--dry-run` stops before the
+confirmation and never pushes. The branch is deleted afterwards (unless
+`--keep-branch`), and the run costs 0 billed minutes. GitHub can keep the
+pushed commits reachable by their sha for a while after the branch is gone, so
+only run it for content you are happy to have public.
+
+### Hosted-only projects
+
+martech-engineering-mastery, terraform-multicloud-portfolio and
+video-slide-transcript-app are not checked on push, locally or on the runner.
+Check them by manual dispatch of Projects CI, or, for terraform, with
+`cloud-ci.sh`.
+
+### Billed fallbacks
+
+Manual only, and billed to the private repo: a Projects CI dispatch on a
+GitHub-hosted runner, the root `mockpos-ci.yml` and
+`research-docs-latex-studio.yml` workflows. Prefer `ci/run.sh` or `cloud-ci.sh`.
+
 ## The self-hosted runner
 
 ```bash
