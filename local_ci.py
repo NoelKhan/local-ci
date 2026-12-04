@@ -242,6 +242,16 @@ def rmtree(path):
     shutil.rmtree(path, onerror=unlock)
 
 
+def inside(dest, names):
+    """Archive member names, refusing any that would land outside dest."""
+    root = os.path.realpath(dest)
+    for name in names:
+        target = os.path.realpath(os.path.join(root, name))
+        if os.path.commonpath([root, target]) != root:
+            raise SystemExit("refusing archive member outside %s: %s" % (dest, name))
+    return list(names)
+
+
 def snapshot_remove(path):
     if os.path.isdir(path):
         git("worktree", "remove", "--force", path, check=False)
@@ -582,10 +592,14 @@ class Runner:
         print("runner: sha256 verified (%s)" % got)
         if WINDOWS:
             with zipfile.ZipFile(archive) as z:
-                z.extractall(self.dir)
+                z.extractall(self.dir, members=inside(self.dir, z.namelist()))
         else:
             with tarfile.open(archive) as t:
-                t.extractall(self.dir)
+                members = [m for m in t.getmembers() if m.name in set(inside(self.dir, t.getnames()))]
+                if hasattr(tarfile, "data_filter"):
+                    t.extractall(self.dir, members=members, filter="data")
+                else:
+                    t.extractall(self.dir, members=members)
         os.remove(archive)
         token = self.gh("api", "-X", "POST", "repos/%s/actions/runners/registration-token" % self.repo, "-q", ".token")
         rc = subprocess.call(
