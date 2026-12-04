@@ -106,7 +106,7 @@ ci_stage() { # name cmd...
   # it, and exits 0 so `set -eo pipefail` in the caller never kills the run.
   (
     trap 'echo $? >"$rcf"; exit 0' EXIT
-    "$@"
+    ( "$@" )
   ) </dev/null 2>&1 | { tee "$CI_ROOT/$log" || cat >/dev/null; } |
     { sed -e "s/^/[$name] /" || cat >/dev/null; }
   t1="$(date +%s)"

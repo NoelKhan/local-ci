@@ -105,6 +105,16 @@ multi() {
   echo after
 }
 ci_stage multi multi
+trapper() { trap 'echo bye' EXIT; false; }
+trapper0() { trap 'true' EXIT; return 1; }
+trapok() { trap 'true' EXIT; true; }
+ex3() { exit 3; }
+okexit() { exit 0; }
+ci_stage trapper trapper
+ci_stage trapper0 trapper0
+ci_stage trapok trapok
+ci_stage ex3 ex3
+ci_stage okexit okexit
 ci_stage 'q"u\ote' true
 ci_skip 'sk"ip' 'why "this" \ that'
 ci_stage last true
@@ -116,6 +126,11 @@ sreport="$base/strict/.ci/latest/report.json"
 check "strict: exit 1" test "$(rc)" = 1
 check "strict: multi fail" grep -q '"name":"multi","status":"fail"' "$sreport"
 check "strict: no 'after' pass" test "$(grep -c 'after' "$base/strict/.ci/latest/multi.log")" = 0
+check "strict: trapper fail" grep -q '"name":"trapper","status":"fail"' "$sreport"
+check "strict: trapper0 fail" grep -q '"name":"trapper0","status":"fail"' "$sreport"
+check "strict: trapok pass" grep -q '"name":"trapok","status":"pass"' "$sreport"
+check "strict: ex3 fail" grep -q '"name":"ex3","status":"fail"' "$sreport"
+check "strict: okexit pass" grep -q '"name":"okexit","status":"pass"' "$sreport"
 check "strict: last still runs" grep -q '"name":"last","status":"pass"' "$sreport"
 check "strict: report parses" python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$sreport"
 check "escaping round-trips" python3 -c '
