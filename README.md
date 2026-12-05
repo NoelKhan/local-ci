@@ -93,7 +93,9 @@ hooks with `sh` on every OS, Git for Windows included). A new branch is
 compared with its merge-base with `origin/master`, and branch deletions are
 skipped. Projects are chosen by `scripts/ci/changed_projects.py`, so the rules
 match Projects CI: docs-only changes, `_archive/` and projects with their own
-workflow (`.github/ci/projects-ci-skip.txt`) aren't checked. If nothing needs
+workflow (`.github/ci/projects-ci-skip.txt`) aren't checked, except a skipped
+project that commits an executable `ci/run.sh`: the gate and sweeps still run
+that (`--fast`), because it is the only check such a project gets on push. If nothing needs
 checking, the push goes straight through. If the gate can't work out what
 changed, it refuses the push.
 

@@ -430,7 +430,7 @@ def cmd_gate(args):
     base = args[0] if args else git("merge-base", "origin/master", head)
     os.chdir(ROOT)
     try:
-        projects = changed_projects.select(changed_projects.changed(base, head))
+        projects = changed_projects.select(changed_projects.changed(base, head), local=True)
     except (SystemExit, Exception) as e:
         say("gate: could not list changed projects (%s); refusing to pass" % e)
         return 2
@@ -450,7 +450,7 @@ def cmd_sweep(args):
     os.chdir(ROOT)
     projects = changed_projects.all_projects() if args[0] == "--all" else list(args)
     if args[0] == "--all":
-        projects = changed_projects.select(projects)
+        projects = changed_projects.select(projects, local=True)
     return 0 if run_projects("sweep", "HEAD", projects) else 1
 
 
