@@ -16,7 +16,10 @@
 # Environment: STAGES=a,b picks stages (empty = all); CI_MIN_FREE_GB (default
 # 5) is the free-disk floor below which stages are skipped.
 # Output: <app>/.ci/<YYYYmmdd-HHMMSS>/{report.json,report.md,<stage>.log} and
-# a <app>/.ci/latest symlink.
+# a <app>/.ci/latest symlink. Stages get TMPDIR/TMP/TEMP in the run's tmp/
+# folder, so temp files stay inside the repo; it is removed when the run
+# passes and kept when it fails. A run where no stage passed or failed (all
+# skipped, or STAGES matched none) fails: it checked nothing.
 
 CI_MODE=full
 CI_ROOT=
@@ -80,6 +83,11 @@ ci_init() {
   CI_T=()
   CI_L=()
   CI_R=()
+  mkdir -p "$CI_RUN/tmp" || return 1
+  TMPDIR="$CI_RUN/tmp"
+  TMP="$TMPDIR"
+  TEMP="$TMPDIR"
+  export TMPDIR TMP TEMP
   echo "ci: mode=$CI_MODE root=$CI_ROOT report=$CI_REL"
 }
 
@@ -136,7 +144,7 @@ ci_docker_stage() { # name cmd...
 }
 
 ci_finish() {
-  local total i failed=0 json="$CI_RUN/report.json" md="$CI_RUN/report.md"
+  local total i failed=0 checked=0 json="$CI_RUN/report.json" md="$CI_RUN/report.md"
   total=$(($(date +%s) - CI_START))
   {
     printf '{"started_at":"%s","mode":"%s","stages":[' "$CI_STARTED_AT" "$CI_MODE"
@@ -168,7 +176,13 @@ ci_finish() {
   while [ "$i" -lt "$CI_COUNT" ]; do
     [ "${CI_S[$i]}" = fail ] && failed=1
     [ "${CI_S[$i]}" = skip ] && [ "${CI_R[$i]}" = "low disk" ] && failed=1
+    [ "${CI_S[$i]}" = skip ] || checked=1
     i=$((i + 1))
   done
+  if [ "$checked" = 0 ]; then
+    echo "ci: nothing was checked (every selected stage was skipped or none matched STAGES)"
+    failed=1
+  fi
+  [ "$failed" = 0 ] && rm -rf "$CI_RUN/tmp"
   return "$failed"
 }

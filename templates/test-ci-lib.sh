@@ -141,6 +141,48 @@ assert "q\"u\\ote" in s, s.keys()
 assert s["sk\"ip"]["reason"]=="why \"this\" \\ that", s["sk\"ip"]
 ' "$sreport"
 
+# 8. a run that checks nothing fails loudly
+nothing='ci: nothing was checked'
+run env PATH="$base/bin-docker-fail:$PATH" STAGES=svc bash "$app/ci/run.sh"
+check "all skipped: exit 1" test "$(rc)" = 1
+check "all skipped: svc skip" has '"name":"svc","status":"skip"'
+check "all skipped: says nothing checked" grep -q "$nothing" "$base/out.txt"
+run env STAGES=nosuch bash "$app/ci/run.sh" --fast
+check "STAGES=nosuch: exit 1" test "$(rc)" = 1
+check "STAGES=nosuch: says nothing checked" grep -q "$nothing" "$base/out.txt"
+check "STAGES=nosuch: report parses" python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$(report)"
+run env PATH="$base/bin-docker-fail:$PATH" STAGES=ok,svc bash "$app/ci/run.sh"
+check "pass + skip: exit 0" test "$(rc)" = 0
+check "pass + skip: svc skip" has '"name":"svc","status":"skip"'
+check "pass + skip: quiet" test "$(grep -c "$nothing" "$base/out.txt")" = 0
+
+# 9. stages get a TMPDIR inside the run dir; kept on failure, removed on pass
+tapp="$base/tmpapp"
+mkdir -p "$tapp/ci"
+cp "$here/ci-lib.sh" "$tapp/ci/lib.sh"
+cat >"$tapp/ci/run.sh" <<RUN
+#!/usr/bin/env bash
+# shellcheck source=/dev/null
+. "\$(dirname "\${BASH_SOURCE[0]}")/lib.sh"
+ci_init "\$@"
+ci_stage tmp sh -c 'printf "%s\n%s\n%s\n" "\$TMPDIR" "\$TMP" "\$TEMP" >"$base/tmpvars.txt"; test -d "\$TMPDIR" && touch "\$TMPDIR/x"'
+ci_stage maybe sh -c 'test -z "\${TMPFAIL:-}"'
+ci_finish
+RUN
+(cd "$base/elsewhere" && bash "$tapp/ci/run.sh" --fast) >"$base/out.txt" 2>&1
+echo $? >"$base/rc"
+trun="$(cd "$tapp/.ci/latest" && pwd -P)"
+check "tmp: exit 0" test "$(rc)" = 0
+check "tmp: TMPDIR is <run>/tmp" test "$(sed -n 1p "$base/tmpvars.txt")" = "$trun/tmp"
+check "tmp: TMP is <run>/tmp" test "$(sed -n 2p "$base/tmpvars.txt")" = "$trun/tmp"
+check "tmp: TEMP is <run>/tmp" test "$(sed -n 3p "$base/tmpvars.txt")" = "$trun/tmp"
+check "tmp: removed after a pass" test ! -e "$trun/tmp"
+(cd "$base/elsewhere" && TMPFAIL=1 bash "$tapp/ci/run.sh" --fast) >"$base/out.txt" 2>&1
+echo $? >"$base/rc"
+trun="$(cd "$tapp/.ci/latest" && pwd -P)"
+check "tmp fail: exit 1" test "$(rc)" = 1
+check "tmp fail: kept for debugging" test -f "$trun/tmp/x"
+
 if [ "$fails" -eq 0 ]; then
   echo "all ci-lib checks passed"
 else
