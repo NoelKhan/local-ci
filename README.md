@@ -135,7 +135,8 @@ Projects with a `ci/run.sh`: ai-cloud-operations-hub, home-studio-app, mockpos,
 research-docs-latex-studio, springboot-nexus-platform, tech-forum, and
 streamlab. streamlab's is its own design (`make ci` in `streamlab/` runs it,
 with its own `ci/lib.sh`, not the template below). It is in
-`projects-ci-skip.txt`, so the gate and Projects CI leave it out; run it by hand.
+`projects-ci-skip.txt`, so Projects CI leaves it out, but the gate and sweeps
+still run its `ci/run.sh --fast` (see above).
 
 ```bash
 cd mockpos
