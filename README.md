@@ -117,13 +117,23 @@ pre-push gate and Projects CI both go through that script, so both run it:
 - `bash ci/run.sh --fast` by default;
 - `bash ci/run.sh` (the full run) when `PROJECT_CI_MODE=full` is set.
 
-Only the project-root `ci/run.sh` counts, not one in a subfolder. If bash isn't
-on the machine, a notice is printed and the standard checks run instead.
+`--fast` must stay quick and must never start Docker or other services: the
+gate runs it. Only the project-root `ci/run.sh` counts, not one in a subfolder.
+If bash isn't on the machine, a notice is printed and the standard checks run
+instead.
+
+```bash
+DRY_RUN=1 scripts/ci/check-project.sh mockpos   # shows: ci/run.sh --fast
+PROJECT_CI_MODE=full scripts/ci/check-project.sh mockpos
+```
 
 ### Running an app's ci/run.sh yourself
 
 Projects with a `ci/run.sh`: ai-cloud-operations-hub, home-studio-app, mockpos,
-research-docs-latex-studio, springboot-nexus-platform, tech-forum.
+research-docs-latex-studio, springboot-nexus-platform, tech-forum, and
+streamlab. streamlab's is its own design (`make ci` in `streamlab/` runs it,
+with its own `ci/lib.sh`, not the template below). It is in
+`projects-ci-skip.txt`, so the gate and Projects CI leave it out; run it by hand.
 
 ```bash
 cd mockpos
