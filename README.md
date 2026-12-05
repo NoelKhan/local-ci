@@ -155,10 +155,22 @@ the gate supplies its own toolchain (CI's Python 3.12, Node 22, ...), so a run
 by hand can differ from the gate's result.
 
 research-docs-latex-studio's fast stages need `rg` (ripgrep). The gate drops
-Anaconda from PATH, and on this Mac Anaconda has the only `rg`, so its gate
-check fails with "nothing was checked" until a non-Anaconda `rg` (e.g.
-Homebrew's `ripgrep`) is on PATH. That failure is deliberate: a pass would
-hide that nothing ran.
+Anaconda from PATH, and Homebrew has no prebuilt ripgrep for this Mac (it would
+build it from source), so the gate uses the official prebuilt binary in
+`.local-ci/tools/bin/`. That folder sits in the main checkout, is shared by
+every worktree, and goes first on the checks' PATH (`LOCAL_CI_TOOLS_BIN`
+overrides it). To set it up or update it:
+
+```bash
+v=16.0.0 a=ripgrep-$v-x86_64-apple-darwin
+mkdir -p .local-ci/tools/dl .local-ci/tools/bin
+gh release download $v -R BurntSushi/ripgrep -p "$a.tar.gz*" -D .local-ci/tools/dl
+(cd .local-ci/tools/dl && shasum -a 256 -c $a.tar.gz.sha256)
+tar -xzf .local-ci/tools/dl/$a.tar.gz -C .local-ci/tools/bin --strip-components=1 $a/rg
+```
+
+Without it, research-docs' gate check fails with "nothing was checked". That's
+deliberate: a pass would hide that nothing ran.
 
 ### The ci/lib.sh template
 

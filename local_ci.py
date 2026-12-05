@@ -53,6 +53,24 @@ STATE = os.path.join(ROOT, ".local-ci")
 WORK = os.environ.get("LOCAL_CI_WORK") or os.path.join(STATE, "work")
 RUNNER_DIR = os.environ.get("LOCAL_CI_RUNNER_DIR") or os.path.join(STATE, "runner")
 TOOL_CACHE = os.path.join(RUNNER_DIR, "_work", "_tool")
+
+
+def git_common_dir():
+    """The main checkout's .git, shared by every worktree."""
+    out = subprocess.run(
+        ["git", "-C", HOME, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    return out.stdout.strip()
+
+
+# Tools the checks need that this Mac lacks outside Anaconda (e.g. rg), shared
+# by all worktrees: <main checkout>/.local-ci/tools/bin, first on the checks' PATH.
+TOOLS_BIN = os.environ.get("LOCAL_CI_TOOLS_BIN") or os.path.join(
+    os.path.dirname(git_common_dir()), ".local-ci", "tools", "bin"
+)
 RUNS = os.path.join(HOME, "runs")
 JOBS = int(os.environ.get("LOCAL_CI_JOBS", "3"))
 MIN_FREE_GB = int(os.environ.get("LOCAL_CI_MIN_FREE_GB", "8"))
@@ -174,12 +192,13 @@ def java_home():
 
 
 def check_env():
-    """Environment for checks: no Anaconda on PATH, CI's Node/Go/JDK when cached."""
+    """Environment for checks: no Anaconda on PATH, .local-ci/tools/bin first,
+    CI's Node/Go/JDK when cached."""
     env = dict(os.environ)
     parts = [p for p in env.get("PATH", "").split(os.pathsep) if p and not conda(p)]
     node = newest(os.path.join(TOOL_CACHE, "node", "22.*", ARCH))
     go = newest(os.path.join(TOOL_CACHE, "go", "*", ARCH))
-    front = []
+    front = [TOOLS_BIN] if os.path.isdir(TOOLS_BIN) else []
     if node:
         front.append(node if WINDOWS else os.path.join(node, "bin"))
     if go:
