@@ -51,9 +51,8 @@ same from the repo root where `make` exists.
 | Dependabot PR   | GitHub-hosted, billed       | GitHub-hosted, billed                            |
 | manual dispatch | as today (`runner` input)   | as today, billed                                 |
 
-martech-engineering-mastery, terraform-multicloud-portfolio and
-video-slide-transcript-app need GitHub-hosted machines, so push and PR runs
-drop them (the step summary says so). They are checked by manual dispatch only.
+Hosted-only projects need GitHub-hosted machines, so push and PR runs drop
+them (the step summary says so); see [Hosted-only projects](#hosted-only-projects).
 
 ## Everything stays inside the repo
 
@@ -130,14 +129,33 @@ research-docs-latex-studio, springboot-nexus-platform, tech-forum.
 cd mockpos
 bash ci/run.sh --fast                 # the quick stages
 bash ci/run.sh                        # full run (adds slow stages, Docker ones where the app has them)
-STAGES=lint,test bash ci/run.sh       # only the named stages (comma-separated)
+STAGES=lint,unit bash ci/run.sh       # only the named stages (comma-separated)
 ```
 
+Stage names differ per app; each app's `ci/run.sh` lists its own.
+
 Each run writes `<app>/.ci/<YYYYmmdd-HHMMSS>/` with `report.json`, `report.md`
-and one log per stage; `<app>/.ci/latest` points at the newest. Stages are
-skipped when less than 5 GB of disk is free (`CI_MIN_FREE_GB`). A plain shell
-uses your PATH's node and python; the gate supplies its own toolchain (CI's
-Python 3.12, Node 22, ...), so a run by hand can differ from the gate's result.
+and one log per stage; `<app>/.ci/latest` points at the newest. Temp files go
+to that run's `tmp/` folder (`TMPDIR`, `TMP` and `TEMP` point there), which is
+removed when the run passes and kept when it fails. Stages are skipped when
+less than 5 GB of disk is free (`CI_MIN_FREE_GB`). A run where nothing passed
+or failed (every selected stage skipped, or `STAGES` matched no stage) fails
+with `ci: nothing was checked`. A plain shell uses your PATH's node and python;
+the gate supplies its own toolchain (CI's Python 3.12, Node 22, ...), so a run
+by hand can differ from the gate's result.
+
+research-docs-latex-studio's fast stages need `rg` (ripgrep). The gate drops
+Anaconda from PATH, and on this Mac Anaconda has the only `rg`, so its gate
+check fails with "nothing was checked" until a non-Anaconda `rg` (e.g.
+Homebrew's `ripgrep`) is on PATH. That failure is deliberate: a pass would
+hide that nothing ran.
+
+### The ci/lib.sh template
+
+Every app's `ci/lib.sh` is a byte-for-byte copy of
+[`local-ci/templates/ci-lib.sh`](templates/ci-lib.sh). Edit only the template
+(its tests are `bash local-ci/templates/test-ci-lib.sh`), then copy it over each
+app's `ci/lib.sh`. `local-ci doctor` reports any copy that differs.
 
 ## Cloud CI on request (free)
 
@@ -161,9 +179,9 @@ only run it for content you are happy to have public.
 ### Hosted-only projects
 
 martech-engineering-mastery, terraform-multicloud-portfolio and
-video-slide-transcript-app are not checked on push, locally or on the runner.
-Check them by manual dispatch of Projects CI, or, for terraform, with
-`cloud-ci.sh`.
+video-slide-transcript-app need GitHub-hosted machines. They are not checked on
+push, locally or on the runner. Check them by manual dispatch of Projects CI,
+or, for terraform, with `cloud-ci.sh`.
 
 ### Billed fallbacks
 
