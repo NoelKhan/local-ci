@@ -47,6 +47,17 @@ class LibDriftTests(unittest.TestCase):
         git(SCRATCH, "commit", "-q", "-m", "x")
         self.assertEqual(local_ci.lib_drift(SCRATCH), ["b/ci/lib.sh"])
 
+    def test_ignores_a_project_lib_that_is_not_a_template_copy(self):
+        with open(self.template, "rb") as f:
+            good = f.read()
+        self.write("local-ci/templates/ci-lib.sh", good)
+        self.write("own/ci/lib.sh", b"#!/usr/bin/env bash\n# Helpers of my own.\n")
+        self.write("b/ci/lib.sh", good.replace(b"ci_finish", b"ci_done"))
+        git(SCRATCH, "init", "-q", "--template=")
+        git(SCRATCH, "add", "-A")
+        git(SCRATCH, "commit", "-q", "-m", "x")
+        self.assertEqual(local_ci.lib_drift(SCRATCH), ["b/ci/lib.sh"])
+
     def test_no_template_means_no_drift(self):
         self.write("a/ci/lib.sh", b"x")
         git(SCRATCH, "init", "-q", "--template=")

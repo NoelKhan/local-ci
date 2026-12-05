@@ -473,19 +473,25 @@ def cmd_report(args):
 
 
 def lib_drift(root):
-    """Tracked <app>/ci/lib.sh files whose bytes differ from the template."""
+    """Tracked <app>/ci/lib.sh template copies whose bytes differ from the
+    template. A copy is a lib.sh whose header line (line 2) matches the
+    template's; a project's own lib.sh (streamlab's) is left alone."""
     template = os.path.join(root, "local-ci", "templates", "ci-lib.sh")
     if not os.path.isfile(template):
         return []
     with open(template, "rb") as f:
         want = f.read()
+    header = want.split(b"\n")[1] if want.count(b"\n") > 1 else want
     out = subprocess.run(["git", "ls-files", "*/ci/lib.sh"], cwd=root, stdout=subprocess.PIPE, text=True).stdout
     drifted = []
     for path in out.splitlines():
         try:
             with open(os.path.join(root, path), "rb") as f:
-                if f.read() == want:
-                    continue
+                have = f.read()
+            if have == want:
+                continue
+            if header not in have.split(b"\n")[1:2]:
+                continue
         except OSError:
             pass
         drifted.append(path)
