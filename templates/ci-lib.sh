@@ -14,7 +14,8 @@
 # Works on macOS bash 3.2 (no associative arrays, no mapfile).
 #
 # Environment: STAGES=a,b picks stages (empty = all); CI_MIN_FREE_GB (default
-# 5) is the free-disk floor below which stages are skipped.
+# 5) is the free-disk floor below which stages are skipped; CI_DOCKER_TIMEOUT
+# (default 20) is how long `docker info` may take before docker stages skip.
 # Output: <app>/.ci/<YYYYmmdd-HHMMSS>/{report.json,report.md,<stage>.log} and
 # a <app>/.ci/latest symlink. Stages get TMPDIR/TMP/TEMP in the run's tmp/
 # folder, so temp files stay inside the repo; it is removed when the run
@@ -138,14 +139,35 @@ ci_full_stage() { # name cmd...
   ci_stage "$@"
 }
 
+# docker info, given CI_DOCKER_TIMEOUT seconds (default 20): 0 = up, 1 = not
+# running, 2 = no answer (a stuck daemon or Docker Desktop still starting).
+_ci_docker_up() {
+  local ticks=$(( ${CI_DOCKER_TIMEOUT:-20} * 5 )) pid
+  docker info >/dev/null 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$ticks" -le 0 ]; then
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 2
+    fi
+    sleep 0.2
+    ticks=$((ticks - 1))
+  done
+  wait "$pid" 2>/dev/null && return 0
+  return 1
+}
+
 ci_docker_stage() { # name cmd...
   [ "$CI_MODE" = full ] || return 0
   _ci_selected "$1" || return 0
-  if ! docker info >/dev/null 2>&1; then
-    ci_skip "$1" "docker not running"
-    return 0
-  fi
-  ci_stage "$@"
+  local up=0
+  _ci_docker_up || up=$?
+  case "$up" in
+    0) ci_stage "$@" ;;
+    2) ci_skip "$1" "docker not responding after ${CI_DOCKER_TIMEOUT:-20}s" ;;
+    *) ci_skip "$1" "docker not running" ;;
+  esac
 }
 
 ci_finish() {

@@ -218,6 +218,19 @@ pmd="$papp/.ci/latest/report.md"
 check "pipe: reason escaped" grep -qF '| pipe | skip | 0 | x \| y |' "$pmd"
 check "pipe: name escaped" grep -qF '| a\|b | pass |' "$pmd"
 
+# 12. a docker that hangs is skipped after CI_DOCKER_TIMEOUT seconds
+mkdir -p "$base/bin-docker-hang"
+printf '#!/bin/sh\nexec sleep 30\n' >"$base/bin-docker-hang/docker"
+chmod +x "$base/bin-docker-hang/docker"
+t0="$(date +%s)"
+run env PATH="$base/bin-docker-hang:$PATH" CI_DOCKER_TIMEOUT=1 STAGES=ok,svc bash "$app/ci/run.sh"
+t1="$(date +%s)"
+check "docker hang: exit 0" test "$(rc)" = 0
+check "docker hang: svc skip" has '"name":"svc","status":"skip"'
+check "docker hang: reason" has 'docker not responding'
+check "docker hang: gave up quickly ($((t1 - t0))s)" test "$((t1 - t0))" -lt 10
+check "docker hang: no job noise" test "$(grep -c -i 'terminated\|killed' "$base/out.txt")" = 0
+
 if [ "$fails" -eq 0 ]; then
   echo "all ci-lib checks passed"
 else
