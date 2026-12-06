@@ -183,6 +183,23 @@ trun="$(cd "$tapp/.ci/latest" && pwd -P)"
 check "tmp fail: exit 1" test "$(rc)" = 1
 check "tmp fail: kept for debugging" test -f "$trun/tmp/x"
 
+# 10. GitHub workflow commands (::group::, ::error::) stay at line start
+gapp="$base/ghapp"
+mkdir -p "$gapp/ci"
+cp "$here/ci-lib.sh" "$gapp/ci/lib.sh"
+cat >"$gapp/ci/run.sh" <<'RUN'
+#!/usr/bin/env bash
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+ci_init "$@"
+ci_stage gh printf '::group::inner\nplain\n::endgroup::\n'
+ci_finish
+RUN
+(cd "$base/elsewhere" && bash "$gapp/ci/run.sh" --fast) >"$base/out.txt" 2>&1
+check "gh: ::group:: unprefixed" grep -qx '::group::inner' "$base/out.txt"
+check "gh: ::endgroup:: unprefixed" grep -qx '::endgroup::' "$base/out.txt"
+check "gh: other lines prefixed" grep -qx '\[gh\] plain' "$base/out.txt"
+
 if [ "$fails" -eq 0 ]; then
   echo "all ci-lib checks passed"
 else

@@ -112,11 +112,13 @@ ci_stage() { # name cmd...
   # No `||` on this pipeline: it would switch off errexit inside the stage. The
   # EXIT trap records the stage's status even when a caller's `set -e` aborts
   # it, and exits 0 so `set -eo pipefail` in the caller never kills the run.
+  # Lines starting with `::` (GitHub workflow commands such as ::group::) keep
+  # no prefix, or GitHub would not see them.
   (
     trap 'echo $? >"$rcf"; exit 0' EXIT
     ( "$@" )
   ) </dev/null 2>&1 | { tee "$CI_ROOT/$log" || cat >/dev/null; } |
-    { sed -e "s/^/[$name] /" || cat >/dev/null; }
+    { sed -e "/^::/!s/^/[$name] /" || cat >/dev/null; }
   t1="$(date +%s)"
   rc=1
   [ -f "$rcf" ] && rc="$(cat "$rcf")"
