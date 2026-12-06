@@ -200,6 +200,24 @@ check "gh: ::group:: unprefixed" grep -qx '::group::inner' "$base/out.txt"
 check "gh: ::endgroup:: unprefixed" grep -qx '::endgroup::' "$base/out.txt"
 check "gh: other lines prefixed" grep -qx '\[gh\] plain' "$base/out.txt"
 
+# 11. a | in a stage name or reason does not break the report.md table
+papp="$base/pipeapp"
+mkdir -p "$papp/ci"
+cp "$here/ci-lib.sh" "$papp/ci/lib.sh"
+cat >"$papp/ci/run.sh" <<'RUN'
+#!/usr/bin/env bash
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+ci_init "$@"
+ci_stage 'a|b' true
+ci_skip pipe 'x | y'
+ci_finish
+RUN
+(cd "$base/elsewhere" && bash "$papp/ci/run.sh" --fast) >"$base/out.txt" 2>&1
+pmd="$papp/.ci/latest/report.md"
+check "pipe: reason escaped" grep -qF '| pipe | skip | 0 | x \| y |' "$pmd"
+check "pipe: name escaped" grep -qF '| a\|b | pass |' "$pmd"
+
 if [ "$fails" -eq 0 ]; then
   echo "all ci-lib checks passed"
 else

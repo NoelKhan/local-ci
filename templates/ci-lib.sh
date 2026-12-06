@@ -37,6 +37,9 @@ CI_R=()
 
 _ci_esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n\t' '  ' | tr -d '\000-\010\013\014\016-\037'; }
 
+# A report.md table cell: | escaped, newlines flattened.
+_ci_md() { printf '%s' "$1" | tr '\n\t' '  ' | sed -e 's/|/\\|/g'; }
+
 _ci_free_kb() { df -k . | awk 'NR>1 {v=$4} END {print v+0}'; }
 
 _ci_selected() {
@@ -166,8 +169,8 @@ ci_finish() {
     printf '| stage | status | seconds | log / reason |\n| --- | --- | --- | --- |\n'
     i=0
     while [ "$i" -lt "$CI_COUNT" ]; do
-      printf '| %s | %s | %s | %s |\n' "${CI_N[$i]}" "${CI_S[$i]}" "${CI_T[$i]}" \
-        "${CI_R[$i]:-${CI_L[$i]}}"
+      printf '| %s | %s | %s | %s |\n' "$(_ci_md "${CI_N[$i]}")" "${CI_S[$i]}" "${CI_T[$i]}" \
+        "$(_ci_md "${CI_R[$i]:-${CI_L[$i]}}")"
       i=$((i + 1))
     done
   } >"$md"
