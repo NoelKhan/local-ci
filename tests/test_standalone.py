@@ -9,18 +9,15 @@ import tempfile
 import unittest
 
 HOME = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, HOME)
+
+from check_project import find_bash  # noqa: E402
+
 OK = "#!/usr/bin/env bash\nexit 0\n"
 BAD = "#!/usr/bin/env bash\necho broken on purpose\nexit 1\n"
 
 
-def bash_works():
-    try:
-        return subprocess.run(["bash", "-c", "exit 0"]).returncode == 0
-    except OSError:
-        return False
-
-
-@unittest.skipUnless(bash_works(), "needs bash")
+@unittest.skipUnless(find_bash(), "needs bash")
 class Standalone(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

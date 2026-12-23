@@ -37,6 +37,8 @@ jobs:
         if: always()
         with:
           name: ci-report-${{ matrix.os }}-${{ matrix.python }}
-          path: .ci/
+          path: |
+            .ci/
+            !.ci/libtest/
           include-hidden-files: true
           if-no-files-found: warn

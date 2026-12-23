@@ -59,7 +59,7 @@ def toplevel(path):
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    return p.stdout.strip() if p.returncode == 0 else None
+    return os.path.normpath(p.stdout.strip()) if p.returncode == 0 else None  # git prints D:/a/b on Windows
 
 
 def find_root():
@@ -94,7 +94,7 @@ def git_common_dir():
         stdout=subprocess.PIPE,
         text=True,
     )
-    return out.stdout.strip()
+    return os.path.normpath(out.stdout.strip())
 
 
 # Tools the checks need that this machine lacks outside Anaconda (e.g. rg), shared

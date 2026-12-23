@@ -17,5 +17,8 @@ lint_shell() {
 ci_stage shell lint_shell
 ci_stage units "$PY" -m unittest tests.test_projects tests.test_check_env tests.test_lib_drift tests.test_shared_copies
 ci_stage standalone "$PY" -m unittest tests.test_standalone
-ci_stage template bash templates/test-ci-lib.sh
+case "$(uname -s)" in
+  MINGW* | MSYS*) echo "template: not run on Windows, where Git Bash can't make its 'latest' symlink" ;;
+  *) ci_stage template bash templates/test-ci-lib.sh ;;
+esac
 ci_finish

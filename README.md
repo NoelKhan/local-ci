@@ -113,6 +113,7 @@ anyone's pull request could run code on your machine. To rename the label or var
 
 [`templates/ci-lib.sh`](templates/ci-lib.sh) gives a `ci/run.sh` named stages, timings, a disk check and Markdown and
 JSON reports. Copy it to `ci/lib.sh`; this repository's own [`ci/run.sh`](ci/run.sh) is an example.
+It is tested on Linux and macOS. Under Git Bash on Windows, open the run's dated folder: `.ci/latest` is not kept up to date.
 
 ## Where it comes from
 
