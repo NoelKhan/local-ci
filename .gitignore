@@ -1,1 +1,4 @@
 runs/
+.ci/
+.local-ci/
+__pycache__/

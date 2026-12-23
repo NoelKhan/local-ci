@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests ci-lib.sh with a fixture app. Run: bash local-ci/templates/test-ci-lib.sh
+# Tests ci-lib.sh with a fixture app. Run: bash templates/test-ci-lib.sh
 set -u
+unset STAGES CI_MIN_FREE_GB # the caller's choices must not reach the fixture runs
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$here/../.." && pwd)"
-base="$root/.local-ci/scratch/local-first-ci/libtest"
+base="$(cd "$here/.." && pwd)/.ci/libtest"
 app="$base/app"
 fails=0
 

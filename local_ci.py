@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""local-ci: run Self-made's per-project CI on this machine, for free.
+"""local-ci: check the projects a push changes on this machine, before pushing.
 
     local-ci gate [<base> [<head>]]    check the projects changed between two
-                                       commits (default: merge-base with
-                                       origin/master .. HEAD); the pre-push hook
+                                       commits (default: merge-base with the
+                                       remote's default branch .. HEAD)
     local-ci sweep --all | <project>...  check any projects (the deep scan)
+    local-ci projects                  list the projects it sees
     local-ci report [<run-id>]         print the latest (or a named) report
-    local-ci doctor                    toolchain vs CI, disk, runner state
+    local-ci hook install|remove       run the gate on every git push
+    local-ci doctor                    toolchain, disk, runner state
     local-ci runner install|start|stop|status|uninstall
-                                       the self-hosted GitHub Actions runner
+                                       a self-hosted GitHub Actions runner
 
 Linux, macOS and Windows (PowerShell, cmd or Git Bash), Python 3.9+ standard
-library only. Every check runs scripts/ci/check_project.py (the script
-Projects CI runs) in a throwaway sparse worktree of the commit, so uncommitted
-edits never change the result and lint --fix never touches your files.
-Everything local-ci writes stays inside the repo, under .local-ci/ (ignored).
+library only. Every check runs check_project.py in a throwaway sparse worktree
+of the commit, so uncommitted edits never change the result and lint --fix
+never touches your files. Everything local-ci writes stays inside the
+repository it checks, under .local-ci/ (ignored).
 
 Env: LOCAL_CI_JOBS (3), LOCAL_CI_MIN_FREE_GB (8), LOCAL_CI_TIMEOUT (1800 s per
 project), LOCAL_CI_WORK (.local-ci/work), LOCAL_CI_RUNNER_DIR (.local-ci/runner).
@@ -46,9 +48,38 @@ for _v in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMM
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 HOME = os.path.dirname(os.path.abspath(__file__))
-ROOT = subprocess.run(
-    ["git", "-C", HOME, "rev-parse", "--show-toplevel"], check=True, stdout=subprocess.PIPE, text=True
-).stdout.strip()
+sys.path.insert(0, HOME)
+import projects as project_finder  # noqa: E402  (beside this file)
+
+
+def toplevel(path):
+    p = subprocess.run(
+        ["git", "-C", path, "rev-parse", "--show-toplevel"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def find_root():
+    """(repository to check, whether local-ci is part of it). A copy inside a
+    repository checks that repository from any folder; a clone of its own
+    checks the repository you are standing in."""
+    home = toplevel(HOME)
+    if home and os.path.realpath(home) != os.path.realpath(HOME):
+        return home, True
+    here = toplevel(os.getcwd())
+    if not here:
+        raise SystemExit("local-ci: run this inside a git repository")
+    return here, False
+
+
+ROOT, VENDORED = find_root()
+try:
+    CONFIG = project_finder.load_config(ROOT)
+except project_finder.ConfigError as _e:
+    raise SystemExit("local-ci: %s" % _e)
 STATE = os.path.join(ROOT, ".local-ci")
 WORK = os.environ.get("LOCAL_CI_WORK") or os.path.join(STATE, "work")
 RUNNER_DIR = os.environ.get("LOCAL_CI_RUNNER_DIR") or os.path.join(STATE, "runner")
@@ -58,7 +89,7 @@ TOOL_CACHE = os.path.join(RUNNER_DIR, "_work", "_tool")
 def git_common_dir():
     """The main checkout's .git, shared by every worktree."""
     out = subprocess.run(
-        ["git", "-C", HOME, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
         check=True,
         stdout=subprocess.PIPE,
         text=True,
@@ -66,17 +97,18 @@ def git_common_dir():
     return out.stdout.strip()
 
 
-# Tools the checks need that this Mac lacks outside Anaconda (e.g. rg), shared
+# Tools the checks need that this machine lacks outside Anaconda (e.g. rg), shared
 # by all worktrees: <main checkout>/.local-ci/tools/bin, first on the checks' PATH.
 TOOLS_BIN = os.environ.get("LOCAL_CI_TOOLS_BIN") or os.path.join(
     os.path.dirname(git_common_dir()), ".local-ci", "tools", "bin"
 )
-RUNS = os.path.join(HOME, "runs")
+RUNS = os.path.join(HOME if VENDORED else STATE, "runs")
 JOBS = int(os.environ.get("LOCAL_CI_JOBS", "3"))
 MIN_FREE_GB = int(os.environ.get("LOCAL_CI_MIN_FREE_GB", "8"))
 TIMEOUT = int(os.environ.get("LOCAL_CI_TIMEOUT", "1800"))
 RUNNER_VERSION = os.environ.get("LOCAL_CI_RUNNER_VERSION", "2.338.2")
-VAR = "PROJECTS_CI_RUNNER"
+VAR = CONFIG["runner"]["variable"]
+LABEL = CONFIG["runner"]["label"]
 ARCH = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower(), "x64")
 if MACOS and ARCH == "x64":
     # An Intel Python under Rosetta reports x86_64 on Apple silicon; the runner and
@@ -87,8 +119,17 @@ if MACOS and ARCH == "x64":
     if _t.stdout.strip() == "1":
         ARCH = "arm64"
 
-sys.path.insert(0, os.path.join(ROOT, "scripts", "ci"))
-import changed_projects  # noqa: E402  (scripts/ci, shared with Projects CI)
+# A repository that carries local-ci can bring its own project list and checker in
+# scripts/ci (Self-made does, shared with its GitHub workflow). Others get the ones here.
+SCRIPTS_CI = os.path.join(ROOT, "scripts", "ci")
+OWN_SCRIPTS = VENDORED and all(
+    os.path.exists(os.path.join(SCRIPTS_CI, f)) for f in ("changed_projects.py", "check_project.py")
+)
+if OWN_SCRIPTS:
+    sys.path.insert(0, SCRIPTS_CI)
+    import changed_projects  # noqa: E402
+else:
+    changed_projects = project_finder.ProjectFinder(ROOT, CONFIG)
 
 
 def say(msg):
@@ -237,6 +278,27 @@ def describe_toolchain(py, env):
 _SNAPSHOT_LOCK = threading.Lock()
 
 
+def sparse_patterns(project):
+    """Root files, scripts/, the "shared" paths and the project itself."""
+    if project == ".":
+        return "/*\n"
+    keep = ["scripts/"] + CONFIG["shared"] + [project + "/"]
+    return "/*\n!/*/\n" + "".join("/%s\n" % k for k in keep)
+
+
+def ensure_state():
+    """Create .local-ci/, hidden from git status if the repository doesn't ignore it already."""
+    os.makedirs(STATE, exist_ok=True)
+    if subprocess.run(["git", "check-ignore", "-q", ".local-ci/x"], cwd=ROOT).returncode != 0:
+        with open(os.path.join(STATE, ".gitignore"), "w", encoding="utf-8") as fh:
+            fh.write("*\n")
+
+
+def slug(project):
+    """The project's name in log file and folder names."""
+    return "root" if project == "." else project.replace("/", "__")
+
+
 def snapshot_create(commit, project, path):
     # Parallel jobs share .git/config; two writers at once fail with "could not
     # lock config file", so set the worktree up one job at a time.
@@ -249,7 +311,7 @@ def snapshot_create(commit, project, path):
     sparse = sparse if os.path.isabs(sparse) else os.path.join(path, sparse)
     os.makedirs(os.path.dirname(sparse), exist_ok=True)
     with open(sparse, "w", encoding="utf-8") as fh:
-        fh.write("/*\n!/*/\n/scripts/\n/%s/\n" % project)
+        fh.write(sparse_patterns(project))
     git("-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit, cwd=path)
 
 
@@ -324,15 +386,20 @@ def run_logged(cmd, cwd, env, log, timeout):
 
 def check_one(run_dir, run_id, commit, project, py, env):
     """Check one project in its own snapshot; returns (status, seconds, note)."""
-    base = os.path.join(run_dir, project)
-    if subprocess.run(["git", "cat-file", "-e", "%s:%s" % (commit, project)], cwd=ROOT).returncode != 0:
+    base = os.path.join(run_dir, slug(project))
+    if (
+        subprocess.run(
+            ["git", "cat-file", "-e", "%s:%s" % (commit, "" if project == "." else project)], cwd=ROOT
+        ).returncode
+        != 0
+    ):
         say("skip %s (not in that commit)" % project)
         return "skip", 0, "not in %s (uncommitted?)" % commit[:8]
     free = free_gb(WORK)
     if free < MIN_FREE_GB:
         say("skip %s (only %d GB free)" % (project, free))
         return "skip", 0, "disk: %d GB free < %d GB" % (free, MIN_FREE_GB)
-    work = os.path.join(WORK, run_id, project)
+    work = os.path.join(WORK, run_id, slug(project))
     src = os.path.join(work, "src")
     tmp = os.path.join(work, "tmp")
     os.makedirs(tmp, exist_ok=True)
@@ -346,9 +413,11 @@ def check_one(run_dir, run_id, commit, project, py, env):
                 fh.write(str(e) + "\n")
             return "fail", 0, "snapshot failed"
         penv = dict(env, TMPDIR=tmp, TMP=tmp, TEMP=tmp, GITHUB_STEP_SUMMARY=base + ".summary")
-        checker = os.path.join(src, "scripts", "ci", "check_project.py")
-        if not os.path.exists(checker):  # commits from before the Python checker
-            checker = os.path.join(ROOT, "scripts", "ci", "check_project.py")
+        checker = os.path.join(HOME, "check_project.py")
+        if OWN_SCRIPTS:
+            checker = os.path.join(src, "scripts", "ci", "check_project.py")
+            if not os.path.exists(checker):  # commits from before the Python checker
+                checker = os.path.join(SCRIPTS_CI, "check_project.py")
         rc = run_logged([py, checker, project], src, penv, base + ".log", TIMEOUT)
     finally:
         snapshot_remove(src)
@@ -374,6 +443,7 @@ def run_projects(label, commit, projects):
     sha = commit[:8]
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + label
     run_dir = os.path.join(RUNS, run_id)
+    ensure_state()
     os.makedirs(run_dir, exist_ok=True)
     with open(os.path.join(RUNS, "latest.txt"), "w", encoding="utf-8") as fh:
         fh.write(run_id + "\n")
@@ -444,9 +514,26 @@ def run_projects(label, commit, projects):
 
 
 # --- commands ------------------------------------------------------------------
+def default_base():
+    """The branch pushes are compared with, or None in a repository with no remote."""
+    if CONFIG["base"]:
+        return CONFIG["base"]
+    head = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
+    for name in (head, "origin/main", "origin/master"):
+        if name and git("rev-parse", "--verify", "--quiet", name + "^{commit}", check=False):
+            return name
+    return None
+
+
+def fork_point(head):
+    """Where head left the default branch; "" (check everything) if there is nothing to compare with."""
+    base = default_base()
+    return git("merge-base", base, head, check=False) if base else ""
+
+
 def cmd_gate(args):
     head = args[1] if len(args) > 1 else "HEAD"
-    base = args[0] if args else git("merge-base", "origin/master", head)
+    base = args[0] if args else fork_point(head)
     os.chdir(ROOT)
     try:
         projects = changed_projects.select(changed_projects.changed(base, head), local=True)
@@ -456,7 +543,7 @@ def cmd_gate(args):
     if not projects:
         say(
             "gate: no project checks needed for %s..%s"
-            % (git("rev-parse", "--short", base), git("rev-parse", "--short", head))
+            % (git("rev-parse", "--short", base) if base else "(start)", git("rev-parse", "--short", head))
         )
         return 0
     return 0 if run_projects("gate", head, projects) else 1
@@ -471,6 +558,61 @@ def cmd_sweep(args):
     if args[0] == "--all":
         projects = changed_projects.select(projects, local=True)
     return 0 if run_projects("sweep", "HEAD", projects) else 1
+
+
+def cmd_projects(_args):
+    os.chdir(ROOT)
+    for p in changed_projects.select(changed_projects.all_projects(), local=True):
+        print(p)
+    return 0
+
+
+HOOK_MARK = "# Installed by local-ci"
+
+
+def cmd_hook(args):
+    if args not in (["install"], ["remove"]):
+        print("usage: local-ci hook install|remove", file=sys.stderr)
+        return 2
+    line = '"%s/bin/local-ci" pre-push' % HOME.replace(os.sep, "/")
+    if git("config", "core.hooksPath", check=False):
+        print("hook: this repository sets core.hooksPath (husky or similar), so edit its pre-push hook yourself:")
+        print("    " + line)
+        return 1
+    path = os.path.join(git_common_dir(), "hooks", "pre-push")
+    ours = False
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            ours = HOOK_MARK in fh.read()
+        if not ours:
+            print("hook: %s exists and isn't local-ci's; left alone. To use both, add this line to it:" % path)
+            print("    " + line)
+            return 1
+    if args == ["remove"]:
+        if ours:
+            os.remove(path)
+        print("hook: removed" if ours else "hook: not installed")
+        return 0
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("#!/bin/sh\n%s: check the projects this push changes.\nexec %s\n" % (HOOK_MARK, line))
+    os.chmod(path, 0o755)
+    print("hook: installed. git push now runs the gate first (git push --no-verify skips it once)")
+    return 0
+
+
+def cmd_pre_push(_args):
+    """git's pre-push hook: one "<local ref> <local sha> <remote ref> <remote sha>" line per ref."""
+    status = 0
+    for line in sys.stdin.read().splitlines():
+        _, local, _, remote = line.split()
+        if not local.strip("0"):
+            continue  # deleting a branch
+        known = remote.strip("0") and git("rev-parse", "--verify", "--quiet", remote + "^{commit}", check=False)
+        status = max(status, cmd_gate([remote if known else fork_point(local), local]))
+    if status:
+        say("push refused (local-ci report shows why)")
+    return status
 
 
 def cmd_report(args):
@@ -520,15 +662,18 @@ def lib_drift(root):
 def cmd_doctor(_args):
     py = pick_python()
     env = check_env()
-    print("Projects CI: python 3.12, node 22, java 21 (temurin), go stable, rust stable, dotnet 8+10")
-    print("local-ci:    " + describe_toolchain(py, env))
+    print("aims for:    python 3.12, node 22, java 21 (temurin), go stable, rust stable, dotnet 8+10")
+    print("found:       " + describe_toolchain(py, env))
     print("machine:     %s %s" % (platform.platform(terse=True), ARCH))
     print("disk:        %d GB free (checks stop below %d GB)" % (free_gb(), MIN_FREE_GB))
     for tool, what in (("go", "Go"), ("cargo", "Rust"), ("mvn", "Maven"), ("dotnet", ".NET")):
         if not shutil.which(tool, path=env["PATH"]):
-            print("note:        no %s here (%s projects fail locally; CI installs it)" % (tool, what))
+            print("note:        no %s here (%s projects fail their check here)" % (tool, what))
     for path in lib_drift(ROOT):
         print("drift:       %s differs from local-ci/templates/ci-lib.sh" % path)
+    if not VENDORED and not os.path.exists(os.path.join(RUNNER_DIR, ".runner")):
+        print("runner:      not installed (optional)")
+        return 0
     return Runner().status()
 
 
@@ -560,9 +705,11 @@ class Runner:
         self.repo = os.environ.get("LOCAL_CI_REPO") or self.gh(
             "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"
         )
-        self.name = os.environ.get("LOCAL_CI_RUNNER_NAME") or socket.gethostname().split(".")[0] + "-self-made"
+        self.name = os.environ.get("LOCAL_CI_RUNNER_NAME") or socket.gethostname().split(".")[0] + "-" + LABEL
 
     def gh(self, *args, check=True):
+        if not shutil.which("gh"):
+            raise SystemExit("runner: needs the GitHub CLI, gh (https://cli.github.com)")
         p = subprocess.run(["gh", *args], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if check and p.returncode != 0:
             raise SystemExit("runner: gh %s failed: %s" % (" ".join(args[:2]), p.stderr.strip() or p.stdout.strip()))
@@ -603,9 +750,7 @@ class Runner:
                 "-f",
                 "value=" + value,
             )
-        print(
-            "runner: %s=%s (Projects CI -> %s)" % (VAR, value, "this machine" if value == "local" else "GitHub-hosted")
-        )
+        print("runner: %s=%s (CI -> %s)" % (VAR, value, "this machine" if value == "local" else "GitHub-hosted"))
 
     def github_status(self):
         out = self.gh("api", "repos/%s/actions/runners" % self.repo, check=False)
@@ -618,6 +763,11 @@ class Runner:
         if self.installed():
             print("runner: already installed in " + os.path.relpath(self.dir, ROOT))
             return 0
+        if self.gh("api", "repos/" + self.repo, "-q", ".private") != "true":
+            raise SystemExit(
+                "runner: %s is public. Anyone who opens a pull request could run code on this machine; not installing"
+                % self.repo
+            )
         osname = "win" if WINDOWS else ("osx" if MACOS else "linux")
         ext = "zip" if WINDOWS else "tar.gz"
         asset = "actions-runner-%s-%s-%s.%s" % (osname, ARCH, RUNNER_VERSION, ext)
@@ -661,7 +811,7 @@ class Runner:
                 "--name",
                 self.name,
                 "--labels",
-                "self-made",
+                LABEL,
                 "--work",
                 "_work",
             ],
@@ -669,7 +819,7 @@ class Runner:
         )
         if rc != 0:
             raise SystemExit("runner: config failed")
-        print("runner: installed as %s. Run 'local-ci runner start' to route Projects CI here." % self.name)
+        print("runner: installed as %s. Run 'local-ci runner start' to route CI here." % self.name)
         return 0
 
     def write_env(self):
@@ -795,7 +945,7 @@ class Runner:
         route = self.route()
         print("routing:     %s=%s" % (VAR, route))
         if route == "local" and not self.online():
-            print("WARNING:     Projects CI is routed here but this runner is offline: jobs will queue.")
+            print("WARNING:     CI is routed here but this runner is offline: jobs will queue.")
             print("             Start it (local-ci runner start) or route back (local-ci runner stop).")
             return 1
         return 0
@@ -825,7 +975,10 @@ def cmd_runner(args):
 COMMANDS = {
     "gate": cmd_gate,
     "sweep": cmd_sweep,
+    "projects": cmd_projects,
     "report": cmd_report,
+    "hook": cmd_hook,
+    "pre-push": cmd_pre_push,
     "doctor": cmd_doctor,
     "runner": cmd_runner,
 }
